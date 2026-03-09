@@ -1,0 +1,15 @@
+version: '3.8'
+services:
+  postgis:
+    image: postgis/postgis:16-3.4   # Phiên bản ổn định 2026
+    restart: always
+    environment:
+      POSTGRES_DB: gis_quanghung
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: duahau123  
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgis-data:/var/lib/postgresql/data
+volumes:
+  postgis-data:

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bản đồ Thu gom rác – Quang Hưng</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    #map { width: 100vw; height: 100vh; background: #f0f0f0; }
+    .legend {
+      background: white; padding: 10px 14px; border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3); line-height: 1.8; font: 14px sans-serif;
+    }
+    .legend h4 { margin-bottom: 6px; }
+    .legend i { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: middle; }
+    .info-title {
+      background: white; padding: 8px 14px; border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3); font: bold 16px sans-serif;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    // Dùng CRS.Simple vì tọa độ dạng mét (projected)
+    const map = L.map('map', {
+      crs: L.CRS.Simple,
+      minZoom: -5,
+      maxZoom: 5
+    });
+
+    const geoserverUrl = 'http://localhost:8080/geoserver/quanghung/wfs';
+
+    // Hàm fetch WFS GeoJSON
+    function fetchWFS(layerName) {
+      const url = `${geoserverUrl}?service=WFS&version=1.0.0&request=GetFeature` +
+        `&typeName=quanghung:${layerName}&outputFormat=application/json`;
+      return fetch(url).then(r => r.json());
+    }
+
+    // Chuyển tọa độ [x, y] thành LatLng cho CRS.Simple: [y, x]
+    function toLatLng(coords) {
+      return L.latLng(coords[1], coords[0]);
+    }
+
+    // Style cho từng layer
+    const styles = {
+      bounds:      { color: '#2196F3', weight: 2, fillOpacity: 0.05, fill: true },
+      building:    { color: '#3388ff', weight: 1, fillColor: '#3388ff', fillOpacity: 0.4 },
+      road:        { color: '#333333', weight: 2 },
+      instruction: { color: '#ff7800', weight: 2, dashArray: '5,5' },
+      garbage:     { radius: 6, fillColor: '#FF0000', color: '#800000', weight: 2, fillOpacity: 0.9 }
+    };
+
+    // Load tất cả layers
+    Promise.all([
+      fetchWFS('bounds_quanghung'),
+      fetchWFS('building_quanghung'),
+      fetchWFS('road_quanghung'),
+      fetchWFS('instruction_generated_quanghung'),
+      fetchWFS('garbage_quanghung')
+    ]).then(([boundsData, buildingData, roadData, instrData, garbageData]) => {
+
+      const boundsLayer = L.geoJSON(boundsData, {
+        style: styles.bounds,
+        coordsToLatLng: toLatLng
+      });
+
+      const buildingLayer = L.geoJSON(buildingData, {
+        style: styles.building,
+        coordsToLatLng: toLatLng
+      });
+
+      const roadLayer = L.geoJSON(roadData, {
+        style: styles.road,
+        coordsToLatLng: toLatLng
+      });
+
+      const instrLayer = L.geoJSON(instrData, {
+        style: styles.instruction,
+        coordsToLatLng: toLatLng
+      });
+
+      const garbageLayer = L.geoJSON(garbageData, {
+        coordsToLatLng: toLatLng,
+        pointToLayer: function (feature, latlng) {
+          return L.circleMarker(latlng, styles.garbage);
+        },
+        onEachFeature: function (feature, layer) {
+          layer.bindPopup(
+            `<b>Điểm thu gom rác</b><br>` +
+            `ID: ${feature.id}<br>` +
+            `X: ${feature.geometry.coordinates[0].toFixed(2)}<br>` +
+            `Y: ${feature.geometry.coordinates[1].toFixed(2)}`
+          );
+        }
+      });
+
+      // Thêm vào map
+      boundsLayer.addTo(map);
+      buildingLayer.addTo(map);
+      roadLayer.addTo(map);
+      instrLayer.addTo(map);
+      garbageLayer.addTo(map);
+
+      // Zoom vào vùng dữ liệu
+      const allBounds = boundsLayer.getBounds()
+        .extend(garbageLayer.getBounds())
+        .extend(roadLayer.getBounds());
+      map.fitBounds(allBounds.pad(0.1));
+
+      // Layer control
+      const overlays = {
+        '🗺️ Ranh giới': boundsLayer,
+        '🏠 Tòa nhà (174)': buildingLayer,
+        '🛣️ Đường (110)': roadLayer,
+        '📍 Tuyến chỉ dẫn (110)': instrLayer,
+        '🔴 Điểm thu gom rác (11)': garbageLayer
+      };
+      L.control.layers(null, overlays, { collapsed: false }).addTo(map);
+
+    }).catch(err => {
+      document.getElementById('map').innerHTML =
+        `<div style="padding:40px;font:18px sans-serif;color:red;">
+          Lỗi tải dữ liệu từ GeoServer:<br>${err.message}<br><br>
+          Kiểm tra: docker đang chạy, GeoServer ở http://localhost:8080/geoserver
+        </div>`;
+    });
+
+    // Legend
+    const legend = L.control({ position: 'bottomright' });
+    legend.onAdd = function () {
+      const div = L.DomUtil.create('div', 'legend');
+      div.innerHTML = `
+        <h4>Chú thích</h4>
+        <i style="background:#FF0000; border-radius:50%"></i> Điểm thu gom rác<br>
+        <i style="background:#3388ff"></i> Tòa nhà<br>
+        <i style="background:#333; height:3px; margin-top:6px"></i> Đường<br>
+        <i style="background:#ff7800; height:3px; margin-top:6px"></i> Tuyến chỉ dẫn<br>
+        <i style="border:2px solid #2196F3; background:transparent"></i> Ranh giới
+      `;
+      return div;
+    };
+    legend.addTo(map);
+
+    // Tiêu đề
+    const title = L.control({ position: 'topleft' });
+    title.onAdd = function () {
+      const div = L.DomUtil.create('div', 'info-title');
+      div.innerHTML = '🗺️ Bản đồ Thu gom rác – Quang Hưng';
+      return div;
+    };
+    title.addTo(map);
+  </script>
+</body>
+</html>

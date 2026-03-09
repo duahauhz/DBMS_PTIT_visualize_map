@@ -1,0 +1,15 @@
+version: '3.8'
+services:
+  geoserver:
+    image: kartoza/geoserver:latest   # Hoặc docker.osgeo.org/geoserver:2.28.0
+    container_name: geoserver
+    ports:
+      - "8080:8080"
+    environment:
+      GEOSERVER_ADMIN_PASSWORD: yourgeopass
+    volumes:
+      - geoserver-data:/opt/geoserver/data_dir
+    restart: unless-stopped
+
+volumes:
+  geoserver-data:
